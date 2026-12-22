@@ -7,8 +7,8 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="BarStock" />
-  <meta name="theme-color" content="#0f766e" />
-  <meta name="color-scheme" content="light" />
+  <meta name="theme-color" content="#0b1117" />
+  <meta name="color-scheme" content="dark" />
   <meta name="format-detection" content="telephone=no" />
   <meta name="referrer" content="no-referrer" />
   <link rel="manifest" href="manifest.json" />
@@ -38,9 +38,10 @@
         </div>
       </div>
       <div class="header-actions">
+        <button id="btn-backup-restore" class="btn btn-secondary" type="button" title="Back up or restore all months, recipes, and settings as a single JSON file">Backup / Restore</button>
         <button id="btn-toggle-lock" class="btn btn-lock" type="button" title="Freeze or unlock saved recipes, sizes, and settings">Freeze Recipes</button>
         <button id="btn-demo" class="btn btn-secondary" type="button">Demo</button>
-        <button id="btn-clear-month" class="btn btn-ghost" type="button" title="Clear uploaded reports and physical counts, keep saved recipes">New Month</button>
+        <button id="btn-clear-month" class="btn btn-ghost" type="button" title="Create a new month (Continue from previous closing or Start fresh)">New Month</button>
         <button id="btn-reset-all" class="btn btn-ghost" type="button" title="Clear everything including saved recipes">Reset All</button>
       </div>
     </div>
@@ -61,11 +62,52 @@
         <button type="button" class="tab-btn" data-tab="variance">
           <span class="tab-num">4</span> Variance Report
         </button>
+        <button type="button" class="tab-btn" data-tab="trends">
+          <span class="tab-num">5</span> Trends
+        </button>
       </div>
     </nav>
   </header>
 
   <main class="container">
+    <!-- Month History Tabs Bar -->
+    <div id="month-bar" class="month-bar no-print" aria-label="Monthly history">
+      <div class="month-tabs-scroll" id="month-tabs"></div>
+      <div class="month-bar-actions">
+        <button type="button" class="btn btn-xs btn-secondary" id="btn-month-new">+ New Month</button>
+        <button type="button" class="btn btn-xs btn-secondary" id="btn-month-close-toggle">Close Month</button>
+      </div>
+    </div>
+
+    <div id="month-closed-banner" class="banner banner-locked hidden" role="status">
+      <div class="banner-flex">
+        <span id="month-closed-banner-text"><strong>Month Closed (Read-Only):</strong> This month's stock, sales, counts, notes, and variance results are locked.</span>
+        <button type="button" class="btn btn-xs btn-ghost" id="btn-reopen-from-banner">Reopen Month</button>
+      </div>
+    </div>
+
+    <div id="later-outdated-banner" class="banner banner-warning hidden" role="status">
+      <div class="banner-flex">
+        <span id="later-outdated-banner-text"></span>
+        <button type="button" class="btn btn-xs btn-ghost" id="btn-dismiss-outdated">Dismiss</button>
+      </div>
+    </div>
+
+    <div id="carry-issues-banner" class="banner banner-warning hidden" role="status">
+      <div class="banner-flex">
+        <span id="carry-issues-banner-text"></span>
+        <button type="button" class="btn btn-xs btn-secondary" id="btn-open-carry-review">Review Items</button>
+      </div>
+    </div>
+    <div id="sync-updated-banner" class="banner banner-info hidden" role="status">
+      <div class="banner-flex">
+        <span><strong>Updated in another tab:</strong> Newer recipes or monthly report data were saved in another browser tab.</span>
+        <div class="btn-row">
+          <button type="button" class="btn btn-xs btn-primary" id="btn-reload-latest">Load Latest</button>
+          <button type="button" class="btn btn-xs btn-ghost" id="btn-dismiss-sync">Dismiss</button>
+        </div>
+      </div>
+    </div>
     <div id="offline-banner" class="banner banner-warning hidden" role="status">
       <strong>Offline mode:</strong> Excel library could not load, so <code>.csv</code> and <code>.tsv</code> files work offline. Connect to the internet and reload to use <code>.xlsx</code> / <code>.xls</code> upload and Excel export.
     </div>
@@ -101,14 +143,15 @@
 
         <div class="upload-grid">
           <!-- Stock on Hand Report -->
-          <div class="upload-panel">
+          <div class="upload-panel" id="panel-stock">
             <div class="panel-label">
               <span class="dot dot-stock"></span>
               <strong>Stock On Hand Report</strong>
               <span class="muted">(B.O.P. + Transfers / Stock Lvl.)</span>
+              <span class="badge badge-pending panel-status" id="status-badge-stock">Required</span>
             </div>
             <label class="dropzone" id="dropzone-stock" for="file-stock">
-              <input type="file" id="file-stock" accept=".xlsx,.xls,.csv,.tsv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv,text/tab-separated-values" hidden />
+              <input type="file" id="file-stock" class="sr-only" accept=".xlsx,.xls,.csv,.tsv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv,text/tab-separated-values" />
               <div class="dropzone-icon" aria-hidden="true">↑</div>
               <div class="dropzone-title">Drop Stock On Hand Excel or CSV here</div>
               <div class="dropzone-sub">Auto-detects NH Collection format (Product No., Stock Size, B.O.P. Lvl., Stock Lvl., Unit Cost)</div>
@@ -174,14 +217,15 @@
           </div>
 
           <!-- Monthly Sales Report -->
-          <div class="upload-panel">
+          <div class="upload-panel" id="panel-sales">
             <div class="panel-label">
               <span class="dot dot-sales"></span>
               <strong>Monthly POS Sales Report</strong>
               <span class="muted">(Menu items, HH, (Z) package drinks)</span>
+              <span class="badge badge-pending panel-status" id="status-badge-sales">Required</span>
             </div>
             <label class="dropzone" id="dropzone-sales" for="file-sales">
-              <input type="file" id="file-sales" accept=".xlsx,.xls,.csv,.tsv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv,text/tab-separated-values" hidden />
+              <input type="file" id="file-sales" class="sr-only" accept=".xlsx,.xls,.csv,.tsv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv,text/tab-separated-values" />
               <div class="dropzone-icon" aria-hidden="true">↑</div>
               <div class="dropzone-title">Drop POS Sales Excel or CSV here</div>
               <div class="dropzone-sub">Auto-detects POS Summary (Row 61 header), skips subtotals &amp; keeps (Z) drinks</div>
@@ -225,7 +269,7 @@
                   <label class="check-inline"><input type="checkbox" id="opt-inc-alcohol" checked /> Alcohol + HH</label>
                   <label class="check-inline"><input type="checkbox" id="opt-inc-zero-alc" checked /> <code>(Z)</code> Package Alc</label>
                   <label class="check-inline"><input type="checkbox" id="opt-inc-nonalc" /> Soft Bev / Water / Juice</label>
-                  <label class="check-inline"><input type="checkbox" id="opt-inc-tobacco" /> Cigarettes</label>
+                  <label class="check-inline"><input type="checkbox" id="opt-inc-tobacco" checked /> Cigarettes</label>
                   <label class="check-inline"><input type="checkbox" id="opt-inc-mixers" /> <code>Mix</code> Condiments</label>
                 </div>
               </div>
@@ -240,6 +284,7 @@
               <span class="dot dot-transfer"></span>
               <strong>Stock Transfer Report</strong>
               <span class="muted">(Optional — double-check Transfer In quantities)</span>
+              <span class="badge badge-ignored panel-status" id="status-badge-transfers">Optional</span>
             </div>
             <label class="field-inline hidden" id="transfer-mode-wrap">
               <span>Transfer In source</span>
@@ -250,7 +295,7 @@
             </label>
           </div>
           <label class="dropzone dropzone-compact" id="dropzone-transfers" for="file-transfers">
-            <input type="file" id="file-transfers" accept=".xlsx,.xls,.csv,.tsv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv,text/tab-separated-values" hidden />
+            <input type="file" id="file-transfers" class="sr-only" accept=".xlsx,.xls,.csv,.tsv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv,text/tab-separated-values" />
             <span class="dropzone-compact-text"><strong>+ Upload Stock Transfer Report (.xlsx / .csv)</strong> — auto-sums <code>Transfer Approved</code> rows &amp; ignores pending requests</span>
           </label>
           <div id="meta-transfers" class="sheet-meta hidden">
@@ -295,25 +340,41 @@
             <button type="button" class="btn btn-soft" id="btn-process-imports" disabled>Import w/ 7SB Presets →</button>
           </div>
         </div>
+        <div id="import-warnings" class="banner banner-warning hidden" style="margin-top:12px;">
+          <div class="banner-flex">
+            <span id="import-warnings-text"></span>
+            <button type="button" class="btn btn-xs btn-ghost" id="btn-dismiss-import-warnings">Dismiss</button>
+          </div>
+        </div>
       </div>
 
       <!-- Saved Data Card -->
-      <div class="card card-subtle">
-        <div class="card-header" style="margin-bottom: 8px;">
+      <div class="card card-subtle saved-card">
+        <div class="card-header" style="margin-bottom: 10px;">
           <div>
-            <h3>Saved Recipe Book &amp; Settings</h3>
-            <p class="card-desc">All mappings, cocktail recipes, bottle/keg sizes, justifications &amp; costs save automatically in your browser. Export anytime as Excel or CSV backup.</p>
+            <h3>Saved Recipe Book &amp; What's Kept</h3>
+            <p class="card-desc">Everything below saves automatically inside <strong>this browser on this device</strong>. Use <strong>Backup / Restore (.json)</strong> in the header to copy all months and recipes to another device.</p>
           </div>
           <div class="btn-row">
             <button type="button" class="btn btn-xs btn-secondary" id="btn-export-recipes-xlsx">Export Recipes (.xlsx)</button>
             <button type="button" class="btn btn-xs btn-secondary" id="btn-export-recipes-csv">Export Recipes (.csv)</button>
-            <label class="btn btn-xs btn-secondary" for="input-import-recipes">
+            <label class="btn btn-xs btn-secondary recipe-import-label" id="lbl-import-recipes" for="input-import-recipes" role="button" tabindex="0">
               Import Recipes (.xlsx/.csv)
-              <input type="file" id="input-import-recipes" accept=".xlsx,.xls,.csv,.tsv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv,text/tab-separated-values" hidden />
+              <input type="file" id="input-import-recipes" class="sr-only" accept=".xlsx,.xls,.csv,.tsv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv,text/tab-separated-values" />
             </label>
           </div>
         </div>
-        <div id="saved-summary" class="muted" style="font-size:12.5px;"></div>
+        <div id="persistence-status-grid" class="persistence-grid"></div>
+        <div id="recipe-import-feedback" class="banner banner-info hidden" style="margin-top:10px;" role="status">
+          <div class="banner-flex">
+            <span id="recipe-import-feedback-text"></span>
+            <div class="btn-row">
+              <button type="button" class="btn btn-xs btn-secondary hidden" id="btn-review-imported-recipes">Review Mapping →</button>
+              <button type="button" class="btn btn-xs btn-ghost" id="btn-dismiss-recipe-feedback">Dismiss</button>
+            </div>
+          </div>
+        </div>
+        <div id="saved-summary" class="muted" style="font-size:12.5px;margin-top:8px;"></div>
       </div>
     </section>
 
@@ -384,6 +445,7 @@
             <button type="button" class="pill active" data-map-filter="all">All</button>
             <button type="button" class="pill" data-map-filter="unmapped">Unmapped</button>
             <button type="button" class="pill" data-map-filter="mapped">Mapped</button>
+            <button type="button" class="pill" data-map-filter="incomplete">Incomplete</button>
             <button type="button" class="pill" data-map-filter="cocktail">Cocktails (Multi)</button>
             <button type="button" class="pill" data-map-filter="ignored">Ignored</button>
           </div>
@@ -391,9 +453,9 @@
             <input type="search" id="mapping-search" placeholder="Search sales items..." style="min-width:200px;" />
             <label class="check-inline" title="Include inactive 0-stock items when searching inside the stock picker dropdown"><input type="checkbox" id="opt-map-show-zero" /> Show 0-stock in picker</label>
             <button type="button" class="btn btn-xs btn-secondary" id="btn-export-recipes-xlsx-2">Export Recipes (.xlsx)</button>
-            <label class="btn btn-xs btn-secondary" for="input-import-recipes-2">
-              Import (.xlsx/.csv)
-              <input type="file" id="input-import-recipes-2" accept=".xlsx,.xls,.csv,.tsv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv,text/tab-separated-values" hidden />
+            <label class="btn btn-xs btn-secondary recipe-import-label" id="lbl-import-recipes-2" for="input-import-recipes-2" role="button" tabindex="0">
+              Import Recipes (.xlsx/.csv)
+              <input type="file" id="input-import-recipes-2" class="sr-only" accept=".xlsx,.xls,.csv,.tsv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv,text/tab-separated-values" />
             </label>
           </div>
         </div>
@@ -410,6 +472,18 @@
         <div class="banner-flex">
           <span id="unmapped-alert-text"></span>
           <button type="button" class="btn btn-xs btn-secondary" id="btn-fix-unmapped">Map Unmapped Items</button>
+        </div>
+      </div>
+      <div id="incomplete-alert" class="banner banner-warning hidden">
+        <div class="banner-flex">
+          <span id="incomplete-alert-text"></span>
+          <button type="button" class="btn btn-xs btn-secondary" id="btn-fix-incomplete">Review Incomplete Recipes</button>
+        </div>
+      </div>
+      <div id="closing-import-summary" class="banner banner-warning hidden">
+        <div class="banner-flex">
+          <span id="closing-import-summary-text"></span>
+          <button type="button" class="btn btn-xs btn-ghost" id="btn-dismiss-closing-summary">Dismiss</button>
         </div>
       </div>
 
@@ -473,6 +547,34 @@
           Header row stays frozen while scrolling. Click any column title to sort, or click <code>▾</code> on any column to filter specific items or numeric ranges. Click any item name to inspect its drink &amp; cocktail breakdown.
         </div>
       </div>
+
+      <div id="carry-comparison-card" class="card hidden">
+        <div class="card-header" style="margin-bottom:8px;">
+          <div>
+            <h3 id="carry-comparison-title">Previous Closing vs New B.O.P.</h3>
+            <p class="card-desc" id="carry-comparison-desc">Matched by product code first, then normalized name. Check quantity/AED differences, missing items, new items, and duplicate codes.</p>
+          </div>
+          <div class="btn-row">
+            <button type="button" class="btn btn-xs btn-secondary hidden" id="btn-review-carry-from-card">Review Blank / Estimated</button>
+          </div>
+        </div>
+        <div id="carry-comparison-body"></div>
+      </div>
+    </section>
+
+    <!-- =================================================================
+         TAB 5: TRENDS
+         ================================================================= -->
+    <section id="tab-trends" class="tab-panel">
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h2>Monthly Shortage Trends</h2>
+            <p class="card-desc">Track total shortage value (AED) across months and spot items that are short in two or more months.</p>
+          </div>
+        </div>
+        <div id="trends-content"></div>
+      </div>
     </section>
 
     <div id="toast" class="toast hidden" role="alert"></div>
@@ -480,6 +582,96 @@
 
   <!-- Column Filter Popover (Excel-style multi-select & numeric range) -->
   <div id="col-filter-popover" class="col-filter-popover hidden" role="dialog" aria-label="Column filter"></div>
+
+  <!-- New Month Modal -->
+  <div id="new-month-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="new-month-title">
+    <div class="modal-backdrop" data-close-new-month></div>
+    <div class="modal-dialog modal-dialog-sm">
+      <div class="modal-header">
+        <div>
+          <h3 id="new-month-title">Start New Month</h3>
+          <p class="muted">Choose the month and how opening stock should be initialized.</p>
+        </div>
+        <button type="button" class="btn btn-xs btn-ghost" data-close-new-month aria-label="Close modal">✕</button>
+      </div>
+      <div class="modal-body">
+        <label class="field-stack" style="margin-bottom:14px;">
+          <span>Month (<code>YYYY-MM</code>)</span>
+          <input type="month" id="new-month-input" />
+        </label>
+        <div class="field-stack" style="gap:8px;margin-bottom:14px;">
+          <span>Opening Stock Mode</span>
+          <label class="mode-option">
+            <input type="radio" name="new-month-mode" value="continue" id="nm-mode-continue" checked />
+            <div>
+              <strong>a) Continue from previous month</strong>
+              <div class="muted" style="font-size:12px;">Previous month's closing = this month's opening. Transfer In still uses <code>Stock Lvl − B.O.P.</code> from the new report (or Transfer Report in override mode). Blank or <em>Estimated</em> counts will be flagged for your review.</div>
+            </div>
+          </label>
+          <label class="mode-option">
+            <input type="radio" name="new-month-mode" value="fresh" id="nm-mode-fresh" />
+            <div>
+              <strong>b) Start fresh from new stock report</strong>
+              <div class="muted" style="font-size:12px;">Opening = <code>B.O.P.</code> directly from the new Stock On Hand report.</div>
+            </div>
+          </label>
+        </div>
+        <label class="field-stack" id="nm-prev-wrap" style="margin-bottom:14px;">
+          <span>Previous Month to continue from</span>
+          <select id="new-month-prev"></select>
+        </label>
+        <div id="nm-overwrite-warn" class="banner banner-warning hidden" style="margin-bottom:12px;font-size:12.5px;"></div>
+        <div class="btn-row" style="justify-content:flex-end;">
+          <button type="button" class="btn btn-secondary" data-close-new-month>Cancel</button>
+          <button type="button" class="btn btn-primary" id="btn-confirm-new-month">Create Month</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Carry-Over Review Modal (Blank / Estimated prev closing counts) -->
+  <div id="carry-review-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="carry-review-title">
+    <div class="modal-backdrop" data-close-carry-review></div>
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <div>
+          <h3 id="carry-review-title">Review Blank / Estimated Closing Counts</h3>
+          <p id="carry-review-subtitle" class="muted">Choose the opening quantity to use for each item below. Nothing is carried over silently.</p>
+        </div>
+        <button type="button" class="btn btn-xs btn-ghost" data-close-carry-review aria-label="Close modal">✕</button>
+      </div>
+      <div class="modal-body" id="carry-review-body"></div>
+    </div>
+  </div>
+
+  <!-- Single Backup / Restore Modal (JSON: all months, recipes & settings) -->
+  <div id="backup-restore-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="backup-restore-title">
+    <div class="modal-backdrop" data-close-backup-restore></div>
+    <div class="modal-dialog modal-dialog-sm">
+      <div class="modal-header">
+        <div>
+          <h3 id="backup-restore-title">Backup &amp; Restore All Data (.json)</h3>
+          <p class="muted">One JSON file containing every month's history, recipes, sizes, costs, and settings.</p>
+        </div>
+        <button type="button" class="btn btn-xs btn-ghost" data-close-backup-restore aria-label="Close modal">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="backup-box" style="margin-bottom:14px;">
+          <div style="font-weight:650;margin-bottom:4px;">Export Full Backup</div>
+          <p class="muted" style="font-size:12.5px;margin:0 0 10px;" id="backup-summary-text">Saves all months, recipes, stock overrides, and settings into one <code>.json</code> file.</p>
+          <button type="button" class="btn btn-primary" id="btn-export-full-json">Download Backup (.json)</button>
+        </div>
+        <div class="backup-box">
+          <div style="font-weight:650;margin-bottom:4px;">Restore From Backup</div>
+          <p class="muted" style="font-size:12.5px;margin:0 0 10px;">Restores all months, recipes, sizes, costs, and settings from a BarStock JSON backup file (asks for confirmation first).</p>
+          <label class="btn btn-secondary" for="input-restore-full-json">
+            Choose Backup (.json)
+            <input type="file" id="input-restore-full-json" accept=".json,application/json" hidden />
+          </label>
+        </div>
+      </div>
+    </div>
+  </div>
 
   <!-- Consumption Breakdown Modal -->
   <div id="breakdown-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="modal-title">
