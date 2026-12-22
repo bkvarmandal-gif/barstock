@@ -1,0 +1,499 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="BarStock" />
+  <meta name="theme-color" content="#0f766e" />
+  <meta name="color-scheme" content="light" />
+  <meta name="format-detection" content="telephone=no" />
+  <meta name="referrer" content="no-referrer" />
+  <link rel="manifest" href="manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="icons/icon.svg" />
+  <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
+  <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png" />
+  <title>BarStock — 7'S Sport Bar Beverage Variance Manager</title>
+  <link rel="stylesheet" href="styles.css" />
+  <!-- SheetJS for .xlsx / .xls parsing & live-formula Excel export -->
+  <script defer crossorigin="anonymous" referrerpolicy="no-referrer" src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <header class="app-header">
+    <div class="header-inner">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M8 2h8"></path>
+            <path d="M9 2v4l-3 5v9a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2v-9l-3-5V2"></path>
+            <path d="M6 14h12"></path>
+          </svg>
+        </div>
+        <div>
+          <h1>BarStock <span class="brand-tag">7'S Sport Bar</span></h1>
+          <p class="subtitle">Auto-parses Stock On Hand &amp; POS Sales exports · Exact ml math · Live-formula Variance Excel export</p>
+        </div>
+      </div>
+      <div class="header-actions">
+        <button id="btn-toggle-lock" class="btn btn-lock" type="button" title="Freeze or unlock saved recipes, sizes, and settings">Freeze Recipes</button>
+        <button id="btn-demo" class="btn btn-secondary" type="button">Demo</button>
+        <button id="btn-clear-month" class="btn btn-ghost" type="button" title="Clear uploaded reports and physical counts, keep saved recipes">New Month</button>
+        <button id="btn-reset-all" class="btn btn-ghost" type="button" title="Clear everything including saved recipes">Reset All</button>
+      </div>
+    </div>
+
+    <nav class="step-tabs" aria-label="Workflow steps">
+      <div class="tabs-inner">
+        <button type="button" class="tab-btn active" data-tab="import">
+          <span class="tab-num">1</span> Import Reports
+        </button>
+        <button type="button" class="tab-btn" data-tab="stock">
+          <span class="tab-num">2</span> Stock &amp; Sizes
+          <span class="tab-pill hidden" id="badge-stock-count">0</span>
+        </button>
+        <button type="button" class="tab-btn" data-tab="mapping">
+          <span class="tab-num">3</span> Map Sales &amp; Cocktails
+          <span class="tab-pill tab-pill-warn hidden" id="badge-unmapped-count">0</span>
+        </button>
+        <button type="button" class="tab-btn" data-tab="variance">
+          <span class="tab-num">4</span> Variance Report
+        </button>
+      </div>
+    </nav>
+  </header>
+
+  <main class="container">
+    <div id="offline-banner" class="banner banner-warning hidden" role="status">
+      <strong>Offline mode:</strong> Excel library could not load, so <code>.csv</code> and <code>.tsv</code> files work offline. Connect to the internet and reload to use <code>.xlsx</code> / <code>.xls</code> upload and Excel export.
+    </div>
+
+    <div id="lock-banner" class="banner banner-locked hidden" role="status">
+      <div class="banner-flex">
+        <span><strong>🔒 Frozen (Read-Only):</strong> Your mapped recipes, bottle/keg sizes, unit costs &amp; pour standards are locked against accidental changes. You can still upload monthly reports, enter Closing Counts, add notes &amp; export Excel.</span>
+        <div class="btn-row">
+          <button type="button" class="btn btn-xs btn-secondary" id="btn-backup-from-banner">Backup Recipes (.xlsx)</button>
+          <button type="button" class="btn btn-xs btn-ghost" id="btn-unlock-from-banner">Unlock</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- =================================================================
+         TAB 1: IMPORT REPORTS
+         ================================================================= -->
+    <section id="tab-import" class="tab-panel active">
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h2>Upload Monthly Hotel Reports</h2>
+            <p class="card-desc">
+              Drop your <strong>Stock On Hand By Product Report</strong> and your <strong>POS Sales Report</strong> directly —
+              subtotal rows, <code>(Z)</code> package drinks, <code>HH</code> items, <code>Row 61</code> headers, and size typos (<code>BT750ML</code>, <code>BLT 1LTR</code>, <code>BTL 70ML</code>) are handled automatically.
+            </p>
+          </div>
+          <label class="field-inline">
+            <span>Period</span>
+            <input type="text" id="period-label" placeholder="e.g. Nov 2026" style="width:130px;" />
+          </label>
+        </div>
+
+        <div class="upload-grid">
+          <!-- Stock on Hand Report -->
+          <div class="upload-panel">
+            <div class="panel-label">
+              <span class="dot dot-stock"></span>
+              <strong>Stock On Hand Report</strong>
+              <span class="muted">(B.O.P. + Transfers / Stock Lvl.)</span>
+            </div>
+            <label class="dropzone" id="dropzone-stock" for="file-stock">
+              <input type="file" id="file-stock" accept=".xlsx,.xls,.csv,.tsv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv,text/tab-separated-values" hidden />
+              <div class="dropzone-icon" aria-hidden="true">↑</div>
+              <div class="dropzone-title">Drop Stock On Hand Excel or CSV here</div>
+              <div class="dropzone-sub">Auto-detects NH Collection format (Product No., Stock Size, B.O.P. Lvl., Stock Lvl., Unit Cost)</div>
+            </label>
+            <div id="meta-stock" class="sheet-meta hidden">
+              <div class="meta-top">
+                <div>
+                  <div class="file-name" id="filename-stock"></div>
+                  <div class="file-stats" id="stats-stock"></div>
+                  <div id="detected-stock-badge" class="hidden" style="margin-top:4px;"><span class="badge badge-exact">Auto-detected: NH Stock On Hand</span></div>
+                </div>
+                <button type="button" class="btn btn-xs btn-ghost" data-clear-file="stock">Remove</button>
+              </div>
+              <div class="meta-controls">
+                <label class="field-inline hidden" id="sheet-wrap-stock">
+                  <span>Tab</span>
+                  <select id="sheet-select-stock"></select>
+                </label>
+                <label class="field-inline">
+                  <span>Header row</span>
+                  <input type="number" inputmode="numeric" id="header-row-stock" min="1" max="100" value="1" />
+                </label>
+              </div>
+              <div class="mapper-grid">
+                <label class="field-stack">
+                  <span>Product Description column *</span>
+                  <select id="map-stock-name"></select>
+                </label>
+                <label class="field-stack">
+                  <span>Total Stock / Stock Lvl. column *</span>
+                  <select id="map-stock-qty"></select>
+                </label>
+                <label class="field-stack">
+                  <span>Opening / B.O.P. Lvl. (optional)</span>
+                  <select id="map-stock-bop"></select>
+                </label>
+                <label class="field-stack">
+                  <span>Product Code (optional)</span>
+                  <select id="map-stock-code"></select>
+                </label>
+                <label class="field-stack">
+                  <span>Stock Size column (optional)</span>
+                  <select id="map-stock-size"></select>
+                </label>
+                <label class="field-stack">
+                  <span>Unit Cost / Ave. Price (optional)</span>
+                  <select id="map-stock-cost"></select>
+                </label>
+                <label class="field-stack">
+                  <span>Qty is measured in</span>
+                  <select id="map-stock-unit">
+                    <option value="units">Bottles / Kegs / Cans (units)</option>
+                    <option value="ml">Milliliters (ml)</option>
+                    <option value="l">Liters (L)</option>
+                  </select>
+                </label>
+                <label class="field-stack">
+                  <span>Physical Count col (optional)</span>
+                  <select id="map-stock-physical"></select>
+                </label>
+              </div>
+            </div>
+          </div>
+
+          <!-- Monthly Sales Report -->
+          <div class="upload-panel">
+            <div class="panel-label">
+              <span class="dot dot-sales"></span>
+              <strong>Monthly POS Sales Report</strong>
+              <span class="muted">(Menu items, HH, (Z) package drinks)</span>
+            </div>
+            <label class="dropzone" id="dropzone-sales" for="file-sales">
+              <input type="file" id="file-sales" accept=".xlsx,.xls,.csv,.tsv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv,text/tab-separated-values" hidden />
+              <div class="dropzone-icon" aria-hidden="true">↑</div>
+              <div class="dropzone-title">Drop POS Sales Excel or CSV here</div>
+              <div class="dropzone-sub">Auto-detects POS Summary (Row 61 header), skips subtotals &amp; keeps (Z) drinks</div>
+            </label>
+            <div id="meta-sales" class="sheet-meta hidden">
+              <div class="meta-top">
+                <div>
+                  <div class="file-name" id="filename-sales"></div>
+                  <div class="file-stats" id="stats-sales"></div>
+                  <div id="detected-sales-badge" class="hidden" style="margin-top:4px;"><span class="badge badge-exact">Auto-detected: POS Summary (subtotals filtered)</span></div>
+                </div>
+                <button type="button" class="btn btn-xs btn-ghost" data-clear-file="sales">Remove</button>
+              </div>
+              <div class="meta-controls">
+                <label class="field-inline hidden" id="sheet-wrap-sales">
+                  <span>Tab</span>
+                  <select id="sheet-select-sales"></select>
+                </label>
+                <label class="field-inline">
+                  <span>Header row</span>
+                  <input type="number" inputmode="numeric" id="header-row-sales" min="1" max="100" value="1" />
+                </label>
+              </div>
+              <div class="mapper-grid">
+                <label class="field-stack">
+                  <span>Sales Item Name column *</span>
+                  <select id="map-sales-name"></select>
+                </label>
+                <label class="field-stack">
+                  <span>Quantity Sold column *</span>
+                  <select id="map-sales-qty"></select>
+                </label>
+                <label class="field-stack">
+                  <span>Category column (optional)</span>
+                  <select id="map-sales-cat"></select>
+                </label>
+              </div>
+              <div class="pos-filter-options" id="pos-filter-options">
+                <div class="mini-label">Include POS Groups:</div>
+                <div class="check-row">
+                  <label class="check-inline"><input type="checkbox" id="opt-inc-alcohol" checked /> Alcohol + HH</label>
+                  <label class="check-inline"><input type="checkbox" id="opt-inc-zero-alc" checked /> <code>(Z)</code> Package Alc</label>
+                  <label class="check-inline"><input type="checkbox" id="opt-inc-nonalc" /> Soft Bev / Water / Juice</label>
+                  <label class="check-inline"><input type="checkbox" id="opt-inc-tobacco" /> Cigarettes</label>
+                  <label class="check-inline"><input type="checkbox" id="opt-inc-mixers" /> <code>Mix</code> Condiments</label>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Optional Stock Transfer Report (Cross-Check) -->
+        <div class="transfer-upload-card">
+          <div class="transfer-upload-head">
+            <div class="panel-label">
+              <span class="dot dot-transfer"></span>
+              <strong>Stock Transfer Report</strong>
+              <span class="muted">(Optional — double-check Transfer In quantities)</span>
+            </div>
+            <label class="field-inline hidden" id="transfer-mode-wrap">
+              <span>Transfer In source</span>
+              <select id="opt-transfer-mode">
+                <option value="check" selected>Cross-check only (keep Stock Lvl − B.O.P.)</option>
+                <option value="override">Use Transfer Report qty directly</option>
+              </select>
+            </label>
+          </div>
+          <label class="dropzone dropzone-compact" id="dropzone-transfers" for="file-transfers">
+            <input type="file" id="file-transfers" accept=".xlsx,.xls,.csv,.tsv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv,text/tab-separated-values" hidden />
+            <span class="dropzone-compact-text"><strong>+ Upload Stock Transfer Report (.xlsx / .csv)</strong> — auto-sums <code>Transfer Approved</code> rows &amp; ignores pending requests</span>
+          </label>
+          <div id="meta-transfers" class="sheet-meta hidden">
+            <div class="meta-top">
+              <div>
+                <div class="file-name" id="filename-transfers"></div>
+                <div class="file-stats" id="stats-transfers"></div>
+                <div id="detected-transfers-badge" class="hidden" style="margin-top:4px;"><span class="badge badge-exact">Auto-detected: NH Stock Transfer Report</span></div>
+              </div>
+              <button type="button" class="btn btn-xs btn-ghost" data-clear-file="transfers">Remove</button>
+            </div>
+            <div class="meta-controls">
+              <label class="field-inline hidden" id="sheet-wrap-transfers">
+                <span>Tab</span>
+                <select id="sheet-select-transfers"></select>
+              </label>
+              <label class="field-inline">
+                <span>Header row</span>
+                <input type="number" inputmode="numeric" id="header-row-transfers" min="1" max="100" value="1" />
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <!-- Standard Pour Settings -->
+        <div class="standards-bar">
+          <div class="standards-title">Standard Bar Pour Sizes <span class="muted">(exact ml — no spreadsheet rounding bugs!)</span></div>
+          <div class="standards-inputs">
+            <label class="field-inline"><span>Single Shot</span><input type="number" inputmode="decimal" id="std-sgl" value="30" min="1" style="width:60px;" /><span>ml</span></label>
+            <label class="field-inline"><span>Double Shot</span><input type="number" inputmode="decimal" id="std-dbl" value="60" min="1" style="width:60px;" /><span>ml</span></label>
+            <label class="field-inline"><span>Wine Glass</span><input type="number" inputmode="decimal" id="std-wine" value="150" min="1" style="width:62px;" /><span>ml</span></label>
+            <label class="field-inline"><span>Beer Pint</span><input type="number" inputmode="decimal" id="std-pint" value="568" min="1" style="width:66px;" /><span>ml</span></label>
+            <label class="field-inline"><span>Half Pint</span><input type="number" inputmode="decimal" id="std-hp" value="284" min="1" style="width:64px;" /><span>ml</span></label>
+            <label class="field-inline"><span>Currency</span><input type="text" id="currency-symbol" value="AED" style="width:58px;text-align:center;" /></label>
+          </div>
+        </div>
+
+        <div class="import-footer">
+          <div class="muted" id="import-status-msg">Upload your Stock On Hand &amp; POS Sales Excel files. Food &amp; soft beverages are excluded automatically.</div>
+          <div class="btn-row">
+            <button type="button" class="btn btn-secondary" id="btn-process-manual" disabled>Import &amp; Map Manually →</button>
+            <button type="button" class="btn btn-soft" id="btn-process-imports" disabled>Import w/ 7SB Presets →</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Saved Data Card -->
+      <div class="card card-subtle">
+        <div class="card-header" style="margin-bottom: 8px;">
+          <div>
+            <h3>Saved Recipe Book &amp; Settings</h3>
+            <p class="card-desc">All mappings, cocktail recipes, bottle/keg sizes, justifications &amp; costs save automatically in your browser. Export anytime as Excel or CSV backup.</p>
+          </div>
+          <div class="btn-row">
+            <button type="button" class="btn btn-xs btn-secondary" id="btn-export-recipes-xlsx">Export Recipes (.xlsx)</button>
+            <button type="button" class="btn btn-xs btn-secondary" id="btn-export-recipes-csv">Export Recipes (.csv)</button>
+            <label class="btn btn-xs btn-secondary" for="input-import-recipes">
+              Import Recipes (.xlsx/.csv)
+              <input type="file" id="input-import-recipes" accept=".xlsx,.xls,.csv,.tsv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv,text/tab-separated-values" hidden />
+            </label>
+          </div>
+        </div>
+        <div id="saved-summary" class="muted" style="font-size:12.5px;"></div>
+      </div>
+    </section>
+
+    <!-- =================================================================
+         TAB 2: STOCK & SIZES
+         ================================================================= -->
+    <section id="tab-stock" class="tab-panel">
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h2>Stock Items, Opening/Transfers &amp; Container Sizes</h2>
+            <p class="card-desc">
+              Verify auto-detected container sizes (<code>750ml</code>, <code>700ml</code>, <code>500ml</code>, <code>1L</code>, <code>20L</code>, <code>30L</code>, <code>50L</code>), Opening (<code>B.O.P.</code>), Transfer In/Out, and Unit Cost (<code>AED</code>).
+            </p>
+          </div>
+          <div class="btn-row">
+            <button type="button" class="btn btn-secondary" id="btn-goto-mapping">Next: Map Sales &amp; Cocktails →</button>
+          </div>
+        </div>
+
+        <div class="table-toolbar">
+          <div class="btn-row">
+            <input type="search" id="stock-search" placeholder="Search stock items or product code..." />
+            <label class="check-inline"><input type="checkbox" id="opt-show-zero-stock" /> Show 0-stock inactive items</label>
+          </div>
+          <div class="btn-row">
+            <label class="field-inline">
+              <span>Default bottle ml</span>
+              <select id="default-bottle-size">
+                <option value="750" selected>750 ml</option>
+                <option value="700">700 ml</option>
+                <option value="500">500 ml</option>
+                <option value="1000">1000 ml (1L)</option>
+              </select>
+            </label>
+            <button type="button" class="btn btn-xs btn-secondary" id="btn-redetect-sizes">Auto-detect sizes</button>
+          </div>
+        </div>
+
+        <div class="table-scroll">
+          <table class="data-table" id="stock-table"></table>
+        </div>
+      </div>
+    </section>
+
+    <!-- =================================================================
+         TAB 3: MAP SALES & COCKTAILS
+         ================================================================= -->
+    <section id="tab-mapping" class="tab-panel">
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h2>Map Sales Items &amp; Cocktail Recipes</h2>
+            <p class="card-desc">
+              Link every POS item (including <code>HH</code> and <code>(Z)</code> package drinks) to one or more Stock items with exact <code>ml</code> per drink — or <code>1 full unit</code> for bottles/cigarettes.
+              <strong>Signature cocktails</strong> can deduct multiple alcohols automatically.
+            </p>
+          </div>
+          <div class="btn-row">
+            <button type="button" class="btn btn-ghost" id="btn-clear-mappings" title="Clear all saved drink mappings to map from scratch">Clear Mappings</button>
+            <button type="button" class="btn btn-soft" id="btn-autosuggest">Auto-Match &amp; 7SB Presets</button>
+            <button type="button" class="btn btn-primary" id="btn-goto-variance">View Variance Report →</button>
+          </div>
+        </div>
+
+        <div class="table-toolbar">
+          <div class="filter-pills" id="mapping-filters">
+            <button type="button" class="pill active" data-map-filter="all">All</button>
+            <button type="button" class="pill" data-map-filter="unmapped">Unmapped</button>
+            <button type="button" class="pill" data-map-filter="mapped">Mapped</button>
+            <button type="button" class="pill" data-map-filter="cocktail">Cocktails (Multi)</button>
+            <button type="button" class="pill" data-map-filter="ignored">Ignored</button>
+          </div>
+          <div class="btn-row">
+            <input type="search" id="mapping-search" placeholder="Search sales items..." style="min-width:200px;" />
+            <label class="check-inline" title="Include inactive 0-stock items when searching inside the stock picker dropdown"><input type="checkbox" id="opt-map-show-zero" /> Show 0-stock in picker</label>
+            <button type="button" class="btn btn-xs btn-secondary" id="btn-export-recipes-xlsx-2">Export Recipes (.xlsx)</button>
+            <label class="btn btn-xs btn-secondary" for="input-import-recipes-2">
+              Import (.xlsx/.csv)
+              <input type="file" id="input-import-recipes-2" accept=".xlsx,.xls,.csv,.tsv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv,text/tab-separated-values" hidden />
+            </label>
+          </div>
+        </div>
+
+        <div id="mapping-list" class="mapping-list"></div>
+      </div>
+    </section>
+
+    <!-- =================================================================
+         TAB 4: VARIANCE REPORT
+         ================================================================= -->
+    <section id="tab-variance" class="tab-panel">
+      <div id="unmapped-alert" class="banner banner-warning hidden">
+        <div class="banner-flex">
+          <span id="unmapped-alert-text"></span>
+          <button type="button" class="btn btn-xs btn-secondary" id="btn-fix-unmapped">Map Unmapped Items</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h2>Inventory Variance Report</h2>
+            <p class="card-desc" id="variance-subtitle">
+              Matches your <strong>7SB</strong> format: <code>Consumption = Total − Closing</code> · <code>Variation = Sales − Consumption</code> (negative = shortage/loss, positive = overage).
+            </p>
+          </div>
+          <div class="btn-row no-print">
+            <label class="btn btn-secondary" for="input-physical-file">
+              Upload Closing Count (.xlsx/.csv)
+              <input type="file" id="input-physical-file" accept=".xlsx,.xls,.csv,.tsv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv,text/tab-separated-values" hidden />
+            </label>
+            <button type="button" class="btn btn-secondary" id="btn-fill-expected" title="Copy expected closing stock into blank rows as a starting point">Fill Blank w/ Expected</button>
+            <button type="button" class="btn btn-primary" id="btn-export-variance-xlsx">Export 7SB Report (.xlsx)</button>
+            <button type="button" class="btn btn-ghost" id="btn-export-variance-csv">CSV</button>
+            <button type="button" class="btn btn-ghost" id="btn-print-variance">Print</button>
+          </div>
+        </div>
+
+        <div class="kpi-grid" id="variance-kpis"></div>
+
+        <div class="table-toolbar no-print">
+          <div class="filter-pills" id="variance-filters">
+            <button type="button" class="pill active" data-var-filter="all">All</button>
+            <button type="button" class="pill" data-var-filter="shortage">Shortage (Loss)</button>
+            <button type="button" class="pill" data-var-filter="overage">Overage (+)</button>
+            <button type="button" class="pill" data-var-filter="exact">Exact</button>
+            <button type="button" class="pill" data-var-filter="zeroStockSold">Sold w/ 0 Stock</button>
+            <button type="button" class="pill hidden" id="pill-trans-mismatch" data-var-filter="transMismatch">Trans Mismatch</button>
+            <button type="button" class="pill" data-var-filter="pending">Pending Count</button>
+          </div>
+          <div class="toolbar-right">
+            <input type="search" id="variance-search" placeholder="Search stock items or code..." />
+            <button type="button" class="btn btn-xs btn-secondary" id="btn-pick-items">Pick Items ▾</button>
+            <select id="mobile-var-sort" class="mobile-only" aria-label="Sort variance report">
+              <option value="variationValue:asc">Sort: Worst Loss First</option>
+              <option value="variationValue:desc">Sort: Highest Overage First</option>
+              <option value="name:asc">Sort: Item A → Z</option>
+              <option value="name:desc">Sort: Item Z → A</option>
+              <option value="salesUnits:desc">Sort: Most Sold</option>
+              <option value="totalQty:desc">Sort: Highest Stock</option>
+              <option value="closingQty:asc">Sort: Lowest Closing</option>
+            </select>
+            <button type="button" class="btn btn-xs btn-ghost hidden" id="btn-clear-var-filters">Clear Filters</button>
+            <label class="check-inline"><input type="checkbox" id="opt-show-inactive-var" /> Show 0-stock &amp; 0-sales</label>
+            <label class="field-inline">
+              <span>Tolerance (units)</span>
+              <input type="number" inputmode="decimal" id="variance-tolerance" min="0" step="0.05" value="0.05" style="width:68px;" />
+            </label>
+          </div>
+        </div>
+
+        <div class="table-scroll variance-scroll" id="variance-scroll">
+          <table class="data-table variance-table" id="variance-table"></table>
+        </div>
+        <div class="muted" style="font-size:12px;margin-top:8px;">
+          Header row stays frozen while scrolling. Click any column title to sort, or click <code>▾</code> on any column to filter specific items or numeric ranges. Click any item name to inspect its drink &amp; cocktail breakdown.
+        </div>
+      </div>
+    </section>
+
+    <div id="toast" class="toast hidden" role="alert"></div>
+  </main>
+
+  <!-- Column Filter Popover (Excel-style multi-select & numeric range) -->
+  <div id="col-filter-popover" class="col-filter-popover hidden" role="dialog" aria-label="Column filter"></div>
+
+  <!-- Consumption Breakdown Modal -->
+  <div id="breakdown-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <div class="modal-backdrop" data-close-modal></div>
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <div>
+          <h3 id="modal-title">Consumption Breakdown</h3>
+          <p id="modal-subtitle" class="muted"></p>
+        </div>
+        <button type="button" class="btn btn-xs btn-ghost" data-close-modal aria-label="Close modal">✕</button>
+      </div>
+      <div class="modal-body" id="modal-body"></div>
+    </div>
+  </div>
+</body>
+</html>
