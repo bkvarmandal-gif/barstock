@@ -2985,7 +2985,7 @@
     const monthCount = getSortedMonthIds().length;
     $('#saved-summary').innerHTML = rCount === 0 && mCount === 0 && monthCount === 0
       ? 'Nothing saved yet. Map drinks or apply <strong>7SB Starter Mappings</strong> and everything saves automatically in IndexedDB.'
-      : `${state.locked ? '<strong style="color:#34d399;">🔒 Frozen</strong> · ' : ''}Saved in IndexedDB: <strong>${monthCount}</strong> month${monthCount === 1 ? '' : 's'} · <strong>${rCount}</strong> drink mappings (<strong>${cCount}</strong> cocktails, <strong>${iCount}</strong> ignored) · <strong>${mCount}</strong> stock size/cost overrides.`;
+      : `${state.locked ? '<strong style="color:#34d399;">🔒 Frozen</strong> · ' : ''}Saved in IndexedDB: <strong>${monthCount}</strong> month${monthCount === 1 ? '' : 's'} · <strong>${rCount}</strong> drink mapping${rCount === 1 ? '' : 's'} (<strong>${cCount}</strong> cocktail${cCount === 1 ? '' : 's'}, <strong>${iCount}</strong> ignored) · <strong>${mCount}</strong> stock size/cost override${mCount === 1 ? '' : 's'}.`;
   }
 
   function renderMonthBar() {
@@ -4193,22 +4193,22 @@
       <div class="kpi-card">
         <div class="kpi-label">Active Items</div>
         <div class="kpi-value">${sum.activeCount}</div>
-        <div class="kpi-sub">${sum.mappedSalesCount} POS items (${sum.cocktailCount} cocktails)</div>
+        <div class="kpi-sub">${sum.mappedSalesCount} POS item${sum.mappedSalesCount === 1 ? '' : 's'} (${sum.cocktailCount} cocktail${sum.cocktailCount === 1 ? '' : 's'})</div>
       </div>
       <div class="kpi-card ${counted ? netCls : ''}">
         <div class="kpi-label">Net Variation Value</div>
         <div class="kpi-value">${counted ? `${sum.totalVarianceValue >= 0 ? '+' : '−'}${curEsc} ${Math.abs(sum.totalVarianceValue).toFixed(2)}` : '—'}</div>
-        <div class="kpi-sub">${counted ? `${counted} items counted${exactDeltaTxt}` : 'Enter Closing Lvl. Qty'}</div>
+        <div class="kpi-sub">${counted ? `${counted} item${counted === 1 ? '' : 's'} counted${exactDeltaTxt}` : 'Enter Closing Lvl. Qty'}</div>
       </div>
       <div class="kpi-card kpi-red">
         <div class="kpi-label">Total Shortages</div>
         <div class="kpi-value">${sum.shortageCount ? `−${curEsc} ${Math.abs(sum.shortageValue).toFixed(2)}` : `${curEsc} 0.00`}</div>
-        <div class="kpi-sub">${sum.shortageCount} items short</div>
+        <div class="kpi-sub">${sum.shortageCount} item${sum.shortageCount === 1 ? '' : 's'} short</div>
       </div>
       <div class="kpi-card kpi-green">
         <div class="kpi-label">Total Overages</div>
         <div class="kpi-value">${sum.overageCount ? `+${curEsc} ${sum.overageValue.toFixed(2)}` : `${curEsc} 0.00`}</div>
-        <div class="kpi-sub">${sum.overageCount} items over</div>
+        <div class="kpi-sub">${sum.overageCount} item${sum.overageCount === 1 ? '' : 's'} over</div>
       </div>
       <div class="kpi-card kpi-teal">
         <div class="kpi-label">Sold w/ 0 Stock</div>
