@@ -327,9 +327,12 @@
             <label class="field-inline"><span>Single Shot</span><input type="number" inputmode="decimal" id="std-sgl" value="30" min="1" style="width:60px;" /><span>ml</span></label>
             <label class="field-inline"><span>Double Shot</span><input type="number" inputmode="decimal" id="std-dbl" value="60" min="1" style="width:60px;" /><span>ml</span></label>
             <label class="field-inline"><span>Wine Glass</span><input type="number" inputmode="decimal" id="std-wine" value="150" min="1" style="width:62px;" /><span>ml</span></label>
-            <label class="field-inline"><span>Beer Pint</span><input type="number" inputmode="decimal" id="std-pint" value="568" min="1" style="width:66px;" /><span>ml</span></label>
+            <label class="field-inline"><span>Beer Pint</span><input type="number" inputmode="decimal" id="std-pint" value="540" min="1" style="width:66px;" /><span>ml</span></label>
             <label class="field-inline"><span>Half Pint</span><input type="number" inputmode="decimal" id="std-hp" value="284" min="1" style="width:64px;" /><span>ml</span></label>
             <label class="field-inline"><span>Currency</span><input type="text" id="currency-symbol" value="AED" style="width:58px;text-align:center;" /></label>
+          </div>
+          <div class="muted" style="font-size:12px;margin-top:6px;">
+            To change an already saved or locked pint size or drink mapping (e.g. <strong>HH Heineken</strong>): tap <strong>🔒 Locked → Unlock</strong>, update <strong>Beer Pint</strong> above or remap the drink in <strong>3. Map Sales &amp; Cocktails</strong>, then lock again.
           </div>
         </div>
 
@@ -490,7 +493,7 @@
       <div class="card">
         <div class="card-header">
           <div>
-            <h2>Inventory Variance Report</h2>
+            <h2 style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">Inventory Variance Report <span id="variance-provisional-badge" class="badge badge-warn hidden">PROVISIONAL</span></h2>
             <p class="card-desc" id="variance-subtitle">
               Matches your <strong>7SB</strong> format: <code>Consumption = Total − Closing</code> · <code>Variation = Sales − Consumption</code> (negative = shortage/loss, positive = overage).
             </p>
@@ -507,7 +510,11 @@
           </div>
         </div>
 
+        <div id="trust-checks-panel" class="hidden" style="margin-bottom:14px;"></div>
+
         <div class="kpi-grid" id="variance-kpis"></div>
+
+        <div id="keg-brand-totals" class="hidden" style="margin-bottom:14px;"></div>
 
         <div class="table-toolbar no-print">
           <div class="filter-pills" id="variance-filters">

@@ -1,5 +1,5 @@
 /* BarStock PWA Service Worker — Offline-first shell + cached SheetJS */
-const CACHE_VERSION = 'barstock-pwa-v15';
+const CACHE_VERSION = 'barstock-pwa-v16';
 const CORE_SHELL = [
   './',
   './index.html',
