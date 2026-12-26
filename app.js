@@ -376,7 +376,7 @@
     const sgl = Number(std.sgl) || 30;
     const dbl = Number(std.dbl) || 60;
     const wine = Number(std.wine) || 150;
-    const pint = Number(std.pint) || 568;
+    const pint = Number(std.pint) || 540;
     const hp = Number(std.hp) || 284;
 
     if (stockItem && (stockItem.type === 'each' || stockItem.type === 'unit')) {
@@ -420,15 +420,15 @@
     const sgl = Number(std.sgl) || 30;
     const dbl = Number(std.dbl) || 60;
     const wine = Number(std.wine) || 150;
-    const pint = Number(std.pint) || 568;
+    const pint = Number(std.pint) || 540;
     const hp = Number(std.hp) || 284;
 
     const get = (code, hints) => findStockByCodeOrText(stockItems, code, hints);
 
     // Direct 1-to-1 rules: [regex on POS name, productCode, textHints, mode]
     const DIRECT_RULES = [
-      // Draught Beers (UK pint 568ml / half pint 284ml)
-      [/^heineken pint$/i, '1001000185', ['heineken beer keg 20'], 'pint'],
+      // Draught Beers (540ml pint / half pint)
+      [/^(heineken pint|hh heineken)$/i, '1001000185', ['heineken beer keg 20'], 'pint'],
       [/^heineken half p$/i, '1001000185', ['heineken beer keg 20'], 'hp'],
       [/^peroni pint$/i, '1001000184', ['peroni nastro azzurro keg'], 'pint'],
       [/^peroni half p$/i, '1001000184', ['peroni nastro azzurro keg'], 'hp'],
@@ -443,7 +443,7 @@
 
       // Beer Bottles (1 unit = 1 bottle)
       [/^(corona btl|hh corona|corona btl \(z\))$/i, '1001000188', ['corona extra bottles'], 'each'],
-      [/^(heineken btl|hh heineken|heineken btl \(z\))$/i, 'BEER', ['heineken beer btl 330ml'], 'each'],
+      [/^(heineken btl|heineken btl \(z\))$/i, 'BEER', ['heineken beer btl 330ml'], 'each'],
       [/^strongbow btl$/i, '1001000198', ['strongbow beer btl 330'], 'each'],
       [/^amstel btl$/i, '1001000189', ['amstel beer btl 355'], 'each'],
       [/^brooklyn btl$/i, '1001000196', ['brooklyn brewery'], 'each'],
@@ -929,6 +929,14 @@
       }
     }
 
+    const allDates = [...allApprovedLines, ...allPendingLines]
+      .map((l) => parseDateRangeText(l.transferDate || l.requestDate || '').start)
+      .filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d))
+      .sort();
+    const minDate = allDates.length ? allDates[0] : '';
+    const maxDate = allDates.length ? allDates[allDates.length - 1] : '';
+    const dateRange = minDate && maxDate ? `${minDate} to ${maxDate}` : '';
+
     return {
       headerRow: headerRowNum,
       approvedCount,
@@ -937,6 +945,9 @@
       ignoredOtherOutletCount,
       uniqueCodes: Object.keys(byCode).length,
       totalApprovedQty,
+      minDate,
+      maxDate,
+      dateRange,
       byCode,
       byName,
       allApprovedLines,
@@ -1135,6 +1146,7 @@
       const variationQty = consumptionQty !== null ? salesUnits - consumptionQty : null;
       const variationValue = variationQty !== null && item.cost > 0 ? variationQty * item.cost : (variationQty !== null ? 0 : null);
 
+      const isActive = totalQty > 0 || salesUnits > 0 || (closingQty || 0) > 0;
       const soldWithZeroStock = totalQty <= 0 && salesUnits > 0;
       if (soldWithZeroStock) zeroStockSoldCount++;
 
@@ -1153,12 +1165,13 @@
           exactCount++;
         }
         if (variationValue !== null) totalVarianceValue += variationValue;
-      } else {
+      } else if (isActive) {
         pendingCount++;
       }
 
       return {
         ...item,
+        isActive,
         isUnitBased,
         divisor,
         openingQty,
@@ -1181,13 +1194,14 @@
       };
     });
 
+    const soldOverAvailCount = rows.filter((r) => r.salesUnits > r.totalQty + 0.0001).length;
     return {
       rows,
       unmappedSales,
       incompleteRecipes,
       summary: {
         stockCount: rows.length,
-        activeCount: rows.filter((r) => r.totalQty > 0 || r.salesUnits > 0 || (r.closingQty || 0) > 0).length,
+        activeCount: rows.filter((r) => r.isActive).length,
         mappedSalesCount,
         ignoredSalesCount,
         unmappedSalesCount: unmappedSales.length,
@@ -1201,6 +1215,7 @@
         exactCount,
         pendingCount,
         zeroStockSoldCount,
+        soldOverAvailCount,
         transferLoaded: !!transferData,
         transferMatchedCount,
         transferMismatchCount,
@@ -1359,14 +1374,210 @@
     return { full: total };
   }
 
-  function buildVarianceExportData(rep, notesMap = {}, period = '', estimatedCounts = {}) {
+  function parseDateRangeText(text) {
+    const s = String(text || '').trim();
+    if (!s) return { start: '', end: '', label: '' };
+    const toIso = (y, m, d) => {
+      const yy = Number(y), mm = Number(m), dd = Number(d);
+      if (!(yy >= 2000 && yy <= 2100 && mm >= 1 && mm <= 12 && dd >= 1 && dd <= 31)) return '';
+      return `${String(yy).padStart(4, '0')}-${String(mm).padStart(2, '0')}-${String(dd).padStart(2, '0')}`;
+    };
+    const found = [];
+    // YYYY/MM/DD or YYYY-MM-DD
+    for (const m of s.matchAll(/\b(\d{4})[\/-](\d{1,2})[\/-](\d{1,2})\b/g)) {
+      const iso = toIso(m[1], m[2], m[3]);
+      if (iso) found.push(iso);
+    }
+    // MM/DD/YYYY (Micros Sales Mix default format: "11/28/2026 - 12/31/2026")
+    if (!found.length) {
+      for (const m of s.matchAll(/\b(\d{1,2})[\/-](\d{1,2})[\/-](\d{4})\b/g)) {
+        const iso = toIso(m[3], m[1], m[2]);
+        if (iso) found.push(iso);
+      }
+    }
+    if (!found.length) return { start: '', end: '', label: s };
+    found.sort();
+    return { start: found[0], end: found[found.length - 1], label: s };
+  }
+
+  function extractKegBrand(name) {
+    let b = cleanLabel(name).toUpperCase();
+    b = b.replace(/^IMPORT\s+/, '').replace(/^BEER\s+/, '');
+    b = b.replace(/\b(BEER|KEGS?|DRAUGHT|DRAFT|BARREL|CASK|1X\d+\s*(?:LTR|L))\b/g, ' ');
+    b = b.replace(/\b\d+(?:\.\d+)?\s*(?:LTR|LT|L|ML|CL)\b/g, ' ');
+    b = b.replace(/\([^)]*\)/g, ' ').replace(/\b\d{5,}\b/g, ' ');
+    b = b.replace(/\s+/g, ' ').trim();
+    return b.split(' ').map((w) => w.charAt(0) + w.slice(1).toLowerCase()).join(' ') || 'Keg';
+  }
+
+  function computeKegBrandTotals(rows = []) {
+    const groups = new Map();
+    for (const r of rows || []) {
+      if (!r || r.type !== 'keg') continue;
+      if (!r.isActive && !(r.totalQty > 0 || r.salesUnits > 0 || (r.closingQty || 0) > 0)) continue;
+      const brand = extractKegBrand(r.name);
+      const bKey = normKey(brand);
+      if (!groups.has(bKey)) groups.set(bKey, { brand, items: [] });
+      groups.get(bKey).items.push(r);
+    }
+    const out = [];
+    for (const g of groups.values()) {
+      const distinctSizes = new Set(g.items.map((x) => Number(x.sizeMl) || 0));
+      if (g.items.length < 2 || distinctSizes.size < 2) continue;
+      let openingL = 0, transferInL = 0, transferOutL = 0, totalL = 0, salesL = 0;
+      let closingL = 0, consumptionL = 0, varL = 0, varValue = 0;
+      let countedAll = true;
+      for (const r of g.items) {
+        const litersPerKeg = (Number(r.sizeMl) || 20000) / 1000;
+        openingL += (r.openingQty || 0) * litersPerKeg;
+        transferInL += (r.transferInQty || 0) * litersPerKeg;
+        transferOutL += (r.transferOutQty || 0) * litersPerKeg;
+        totalL += (r.totalQty || 0) * litersPerKeg;
+        salesL += (r.salesUnits || 0) * litersPerKeg;
+        if (r.closingQty !== null && r.closingQty !== undefined) {
+          closingL += r.closingQty * litersPerKeg;
+          consumptionL += (r.consumptionQty || 0) * litersPerKeg;
+          varL += (r.variationQty || 0) * litersPerKeg;
+          varValue += (r.variationValue || 0);
+        } else {
+          countedAll = false;
+        }
+      }
+      out.push({
+        brand: g.brand,
+        kegSizes: Array.from(distinctSizes).sort((a, b) => a - b).map((ml) => `${ml / 1000}L`),
+        itemCount: g.items.length,
+        openingL, transferInL, transferOutL, totalL, salesL,
+        closingL: countedAll ? closingL : null,
+        consumptionL: countedAll ? consumptionL : null,
+        varL: countedAll ? varL : null,
+        varValue: countedAll ? varValue : null,
+        countedAll,
+        pendingItems: g.items.filter((x) => x.closingQty === null || x.closingQty === undefined).length,
+      });
+    }
+    return out.sort((a, b) => a.brand.localeCompare(b.brand));
+  }
+
+  function computeTrustChecks(rep, opts = {}) {
+    const sum = (rep && rep.summary) || {};
+    const rows = (rep && rep.rows) || [];
+    const recipes = opts.recipes || {};
+    const activeSales = Array.isArray(opts.salesItems) ? opts.salesItems : [];
+    const activeSalesKeys = new Set(activeSales.map((s) => s.key || normKey(s.name)));
+    const todayIso = opts.todayIso || (() => {
+      const d = new Date();
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    })();
+
+    const soldOverRows = rows.filter((r) => r.salesUnits > r.totalQty + 0.0001);
+    const unverifiedKeys = Object.entries(recipes)
+      .filter(([k, r]) => r && !r.ignored && r.starter && (!activeSalesKeys.size || activeSalesKeys.has(k)))
+      .map(([, r]) => r.salesName || '');
+    const incompleteCount = sum.incompleteRecipeCount || 0;
+    const unmappedCount = sum.unmappedSalesCount || 0;
+    const pendingCount = sum.pendingCount || 0;
+    const trfMismatchCount = sum.transferMismatchCount || 0;
+    const trfPendingLines = sum.transferPendingLineCount || 0;
+
+    // Period comparison & unfinished-period detection
+    const salesRange = parseDateRangeText(opts.salesPeriodLabel || opts.periodLabel || '');
+    const trfMin = (opts.transfers && opts.transfers.minDate) || '';
+    const trfMax = (opts.transfers && opts.transfers.maxDate) || '';
+    const periodIssues = [];
+    if (salesRange.end && salesRange.end > todayIso) {
+      periodIssues.push(`Sales report period ends ${salesRange.end} (after today ${todayIso} — month not finished)`);
+    }
+    if (salesRange.start && salesRange.end && salesRange.start.slice(0, 7) !== salesRange.end.slice(0, 7)) {
+      periodIssues.push(`Sales report spans multiple months (${salesRange.start} to ${salesRange.end})`);
+    }
+    if (opts.transfers && trfMin && trfMax) {
+      if (salesRange.start && trfMin < salesRange.start) periodIssues.push(`Transfer date ${trfMin} starts before Sales start (${salesRange.start})`);
+      if (salesRange.end && trfMax > salesRange.end) periodIssues.push(`Transfer date ${trfMax} ends after Sales end (${salesRange.end})`);
+      if (salesRange.end && trfMax < salesRange.end) {
+        periodIssues.push(`Transfer report ends ${trfMax} vs Sales period end ${salesRange.end} (dates differ)`);
+      }
+      if (trfMax > todayIso) {
+        periodIssues.push(`Transfer report ends ${trfMax} (after today ${todayIso})`);
+      }
+    }
+    const items = [
+      {
+        id: 'soldOverAvail',
+        label: 'Sold more than available',
+        ok: soldOverRows.length === 0,
+        count: soldOverRows.length,
+        detail: soldOverRows.length
+          ? `${soldOverRows.length} item${soldOverRows.length === 1 ? '' : 's'} (e.g. ${soldOverRows.slice(0, 3).map((r) => r.name.slice(0, 28)).join(', ')})`
+          : 'All sales fit within available stock',
+        action: soldOverRows.length ? 'zeroStock' : '',
+      },
+      {
+        id: 'unmappedSales',
+        label: 'Unmapped POS sales',
+        ok: unmappedCount === 0,
+        count: unmappedCount,
+        detail: unmappedCount ? `${unmappedCount} POS item${unmappedCount === 1 ? '' : 's'} not linked to stock yet` : 'All active POS items mapped or ignored',
+        action: unmappedCount ? 'tab-map-unmapped' : '',
+      },
+      {
+        id: 'blankClosing',
+        label: 'Blank closing counts (active)',
+        ok: pendingCount === 0,
+        count: pendingCount,
+        detail: pendingCount ? `${pendingCount} active product${pendingCount === 1 ? '' : 's'} still missing a closing count` : 'All active products counted',
+        action: pendingCount ? 'filter-pending' : '',
+      },
+      {
+        id: 'unverifiedRecipes',
+        label: 'Unverified / incomplete recipes',
+        ok: unverifiedKeys.length === 0 && incompleteCount === 0,
+        count: unverifiedKeys.length + incompleteCount,
+        detail: (unverifiedKeys.length || incompleteCount)
+          ? `${unverifiedKeys.length} marked "Verify ml"${incompleteCount ? ` · ${incompleteCount} incomplete` : ''}`
+          : 'All active recipes verified & complete',
+        action: (unverifiedKeys.length || incompleteCount) ? 'tab-map-all' : '',
+      },
+      {
+        id: 'transferMismatch',
+        label: 'Transfer mismatches',
+        ok: trfMismatchCount === 0,
+        count: trfMismatchCount,
+        detail: !sum.transferLoaded
+          ? 'No transfer report uploaded (optional)'
+          : trfMismatchCount
+            ? `${trfMismatchCount} mismatch${trfMismatchCount === 1 ? '' : 'es'}${trfPendingLines ? ` · ${trfPendingLines} pending req ignored` : ''}`
+            : `All transfers match${trfPendingLines ? ` (${trfPendingLines} pending req ignored)` : ''}`,
+        action: trfMismatchCount ? 'filter-transMismatch' : '',
+      },
+      {
+        id: 'periodCheck',
+        label: 'Report periods match & finished',
+        ok: periodIssues.length === 0,
+        count: periodIssues.length,
+        detail: periodIssues.length ? periodIssues.join(' · ') : (salesRange.label || opts.periodLabel || 'No period mismatch detected'),
+        action: '',
+      },
+    ];
+    const failing = items.filter((x) => !x.ok);
+    return {
+      isProvisional: failing.length > 0,
+      failingCount: failing.length,
+      items,
+      salesRange,
+      transferRange: trfMin && trfMax ? { start: trfMin, end: trfMax } : null,
+    };
+  }
+
+  function buildVarianceExportData(rep, notesMap = {}, period = '', estimatedCounts = {}, opts = {}) {
     const safePeriod = period || new Date().toISOString().slice(0, 7);
     const activeRows = (rep && Array.isArray(rep.rows) ? rep.rows : [])
       .filter((r) => r.totalQty > 0 || r.salesUnits > 0 || (r.closingQty || 0) > 0);
     const estMap = estimatedCounts && typeof estimatedCounts === 'object' ? estimatedCounts : {};
+    const titleSuffix = opts && opts.isProvisional ? ' [PROVISIONAL]' : '';
 
     const aoa = [
-      [`Inventory Variance Report - 7SB ${safePeriod}`],
+      [`Inventory Variance Report - 7SB ${safePeriod}${titleSuffix}`],
       ['Group', 'Type', 'Product', 'Product Description', 'Stock Size', 'Ave. Price', 'Opening Lvl. Qty', 'Transfer In Qty', 'Transfer Out Qty', 'Total', 'Closing Lvl. Qty', 'Consumption Qty', 'Sales Qty (ml/ea)', 'Sales', 'Variation Qty', 'Variation Value', 'Justification', 'Action Plan', 'Closing Status'],
     ];
 
@@ -1557,7 +1768,7 @@
       sgl: 30,
       dbl: 60,
       wine: 150,
-      pint: 568,
+      pint: 540,
       hp: 284,
       incAlcohol: true,
       incZeroAlc: true,
@@ -2189,6 +2400,9 @@
     filterStockItems,
     convertStockQtyToContainers,
     computeVarianceReport,
+    parseDateRangeText,
+    computeKegBrandTotals,
+    computeTrustChecks,
     buildVarianceExportData,
     applyVarianceColFiltersAndSort,
     getKegTareKg,
@@ -2408,7 +2622,7 @@
       sgl: 30,
       dbl: 60,
       wine: 150,
-      pint: 568,
+      pint: 540,
       hp: 284,
       incAlcohol: true,
       incZeroAlc: true,
@@ -2723,10 +2937,18 @@
     ).length;
   }
 
+  function countUnverifiedRecipes() {
+    return Object.values(state.recipes || {}).filter(
+      (r) => r && !r.ignored && r.starter
+    ).length;
+  }
+
   function maybePromptLockRecipes() {
     if (state.locked || state.lockPrompted) return;
     const n = countValidRecipes();
     if (n <= 0) return;
+    const unverified = countUnverifiedRecipes();
+    if (unverified > 0) return; // Never offer to lock while any recipe is marked "verify"
     state.lockPrompted = true;
     if (confirm(`You now have ${n} drink recipe${n === 1 ? '' : 's'} mapped!\n\nWould you like to Freeze (lock) them as read-only now to protect recipes, bottle/keg sizes, costs, and pour standards against accidental changes?\n\n(You can unlock anytime.)`)) {
       state.locked = true;
@@ -3988,7 +4210,9 @@
       const tags = [
         sale.isHH ? '<span class="badge badge-hh">HH</span>' : '',
         sale.isZero ? '<span class="badge badge-z">(Z) Package</span>' : '',
-        rec.starter && status !== 'unmapped' ? '<span class="badge badge-starter">Starter — Verify ml</span>' : '',
+        rec.starter && status !== 'unmapped'
+          ? `<span class="badge badge-starter">Starter — Verify ml</span>${!isReadOnly ? ` <button type="button" class="btn btn-xs btn-ghost" data-verify-rec="${esc(sale.key)}" title="Mark this recipe as verified">✓ Verify</button>` : ''}`
+          : '',
         status === 'incomplete' ? `<span class="badge badge-warn">Incomplete recipe · Missing: ${esc(missingNames)}</span>`
           : status === 'cocktail' ? `<span class="badge badge-cocktail">Cocktail (${(rec.ingredients || []).length})</span>`
             : status === 'mapped' ? '<span class="badge badge-exact">Mapped</span>'
@@ -4228,6 +4452,77 @@
       </div>` : ''}
     `;
 
+    const trustChecks = computeTrustChecks(rep, {
+      recipes: effRecipes,
+      salesItems: state.salesItems,
+      transfers: state.transfers,
+      periodLabel: effSettings.periodLabel,
+      salesPeriodLabel: state.dataPeriod || effSettings.periodLabel,
+    });
+    state.lastTrustChecks = trustChecks;
+    const provBadge = $('#variance-provisional-badge');
+    if (provBadge) {
+      provBadge.classList.toggle('hidden', !rep.rows.length);
+      provBadge.textContent = trustChecks.isProvisional ? `PROVISIONAL (${trustChecks.failingCount} check${trustChecks.failingCount === 1 ? '' : 's'})` : 'Ready / Verified ✓';
+      provBadge.className = trustChecks.isProvisional ? 'badge badge-warn' : 'badge badge-exact';
+    }
+    const trustEl = $('#trust-checks-panel');
+    if (trustEl) {
+      if (!rep.rows.length) {
+        trustEl.classList.add('hidden');
+      } else {
+        trustEl.classList.remove('hidden');
+        trustEl.className = trustChecks.isProvisional ? 'banner banner-warning' : 'banner banner-success';
+        trustEl.innerHTML = `
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+            <strong>${trustChecks.isProvisional ? `Check before trusting — Report is PROVISIONAL (${trustChecks.failingCount} item${trustChecks.failingCount === 1 ? '' : 's'} to review)` : 'Check before trusting — All 6 checks passed ✓'}</strong>
+            <span class="muted" style="font-size:12px;">Exports are marked ${trustChecks.isProvisional ? '<code>[PROVISIONAL]</code>' : 'ready'} until all checks clear.</span>
+          </div>
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:6px;">
+            ${trustChecks.items.map((c) => `
+              <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:8px;padding:6px 9px;border-radius:8px;background:rgba(15,23,42,0.45);border:1px solid ${c.ok ? 'rgba(52,211,153,0.28)' : 'rgba(251,191,36,0.35)'};font-size:12px;">
+                <div style="min-width:0;">
+                  <div style="font-weight:700;color:${c.ok ? '#34d399' : '#fbbf24'};">${c.ok ? '✓' : '⚠'} ${esc(c.label)}</div>
+                  <div class="muted" style="font-size:11.5px;margin-top:2px;">${esc(c.detail)}</div>
+                </div>
+                ${c.action ? `<button type="button" class="btn btn-xs btn-secondary" data-trust-action="${esc(c.action)}" style="flex-shrink:0;">Review</button>` : ''}
+              </div>
+            `).join('')}
+          </div>
+        `;
+      }
+    }
+
+    const brandTotals = computeKegBrandTotals(rep.rows);
+    const btEl = $('#keg-brand-totals');
+    if (btEl) {
+      if (!brandTotals.length) {
+        btEl.classList.add('hidden');
+      } else {
+        btEl.classList.remove('hidden');
+        btEl.innerHTML = `
+          <div style="padding:10px 12px;border-radius:12px;background:var(--surface-subtle);border:1px solid var(--border);">
+            <div style="font-size:12.5px;font-weight:700;margin-bottom:6px;">Combined Keg Brand Totals (Multi-Size Kegs, in Liters)</div>
+            <div style="display:grid;gap:6px;">
+              ${brandTotals.map((b) => `
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:12px;">
+                  <span><strong>${esc(b.brand)}</strong> <span class="muted">(${esc(b.kegSizes.join(' + '))})</span></span>
+                  <span style="font-family:var(--mono);">
+                    Open: <strong>${b.openingL.toFixed(1)}L</strong> ·
+                    In: <strong>${b.transferInL.toFixed(1)}L</strong> ·
+                    Total: <strong>${b.totalL.toFixed(1)}L</strong> ·
+                    Sales: <strong>${b.salesL.toFixed(1)}L</strong> ·
+                    Closing: <strong>${b.countedAll ? `${b.closingL.toFixed(1)}L` : `Pending (${b.pendingItems})`}</strong>
+                    ${b.countedAll ? ` · Var: <strong class="${b.varL < -0.5 ? 'val-shortage' : b.varL > 0.5 ? 'val-overage' : 'val-exact'}">${b.varL >= 0 ? '+' : ''}${b.varL.toFixed(1)}L (${b.varValue >= 0 ? '+' : '−'}${curEsc} ${Math.abs(b.varValue).toFixed(2)})</strong>` : ''}
+                  </span>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        `;
+      }
+    }
+
     const mismatchPill = $('#pill-trans-mismatch');
     if (mismatchPill) mismatchPill.classList.toggle('hidden', !sum.transferLoaded);
 
@@ -4298,7 +4593,7 @@
     const q = state.ui.varSearch.trim().toLowerCase();
     const baseVisible = rep.rows.filter((r) => {
       const isActive = r.totalQty > 0 || r.salesUnits > 0 || (r.closingQty || 0) > 0;
-      if (!state.ui.showInactiveVar && !q && !isColFiltered('name') && state.ui.varFilter === 'all' && !isActive) return false;
+      if (!state.ui.showInactiveVar && !q && !isColFiltered('name') && (state.ui.varFilter === 'all' || state.ui.varFilter === 'pending') && !isActive) return false;
       if (state.ui.varFilter === 'zeroStockSold' && !r.soldWithZeroStock) return false;
       if (state.ui.varFilter === 'transMismatch' && !(r.transferCheck && r.transferCheck.status === 'mismatch')) return false;
       if (['shortage', 'overage', 'exact', 'pending'].includes(state.ui.varFilter) && r.status !== state.ui.varFilter) return false;
@@ -4718,6 +5013,11 @@
       const unmatchedRows = [];
       const rejectedRows = [];
 
+      const prevExistingKeys = Object.keys(state.closingCounts || {}).filter(
+        (k) => state.closingCounts[k] !== undefined && state.closingCounts[k] !== null && state.closingCounts[k] !== ''
+      );
+      const touchedKeys = new Set();
+
       for (const row of tbl.rows) {
         const rawCode = codeCol ? cleanLabel(row[codeCol]) : '';
         const rawName = cleanLabel(row[nameCol]);
@@ -4747,6 +5047,7 @@
           state.closingCounts[target.key] = val;
           delete state.closingBreakdown[target.key];
           delete state.estimatedCounts[target.key];
+          touchedKeys.add(target.key);
           updated++;
           continue;
         }
@@ -4778,6 +5079,7 @@
           state.closingCounts[fc.target.key] = fc.val;
           delete state.closingBreakdown[fc.target.key];
           delete state.estimatedCounts[fc.target.key];
+          touchedKeys.add(fc.target.key);
           updated++;
           fuzzyAccepted++;
         } else {
@@ -4786,12 +5088,38 @@
         }
       }
 
-      if (updated > 0) markActiveMonthEdited();
+      let clearedOldBlank = 0;
+      let keptOldBlank = 0;
+      const blankWithOld = prevExistingKeys.filter((k) => !touchedKeys.has(k));
+      if (blankWithOld.length > 0) {
+        const stockNameByKey = new Map(state.stockItems.map((s) => [s.key, s.name]));
+        const sampleNames = blankWithOld.slice(0, 5).map((k) => stockNameByKey.get(k) || k).join(', ');
+        const extraTxt = blankWithOld.length > 5 ? ` +${blankWithOld.length - 5} more` : '';
+        const keepOld = confirm(
+          `${blankWithOld.length} item${blankWithOld.length === 1 ? ' has' : 's have'} an older closing count, but ${blankWithOld.length === 1 ? 'is' : 'are'} blank or missing in this new file:\n` +
+          `${sampleNames}${extraTxt}\n\n` +
+          `Click OK to KEEP the older values, or Cancel to CLEAR them to blank (Pending).`
+        );
+        if (keepOld) {
+          keptOldBlank = blankWithOld.length;
+        } else {
+          for (const k of blankWithOld) {
+            delete state.closingCounts[k];
+            delete state.closingBreakdown[k];
+            delete state.estimatedCounts[k];
+          }
+          clearedOldBlank = blankWithOld.length;
+        }
+      }
+
+      if (updated > 0 || clearedOldBlank > 0) markActiveMonthEdited();
       saveState(); renderVarianceReport();
 
       const summaryEl = $('#closing-import-summary');
       const summaryTxt = $('#closing-import-summary-text');
       const summaryLines = [];
+      if (keptOldBlank) summaryLines.push(`Kept older closing values for ${keptOldBlank} blank/missing row(s).`);
+      if (clearedOldBlank) summaryLines.push(`Cleared older closing values for ${clearedOldBlank} blank/missing row(s) (now Pending).`);
       if (unmatchedRows.length) {
         const sample = unmatchedRows.slice(0, 8).map((u) => `${u.label} (${u.val})`).join('; ');
         const extra = unmatchedRows.length > 8 ? ` +${unmatchedRows.length - 8} more` : '';
@@ -4810,6 +5138,8 @@
       }
 
       const bits = [`Imported closing counts for ${updated} item${updated === 1 ? '' : 's'}`];
+      if (keptOldBlank) bits.push(`${keptOldBlank} older kept`);
+      if (clearedOldBlank) bits.push(`${clearedOldBlank} older cleared`);
       if (fuzzyAccepted) bits.push(`${fuzzyAccepted} confirmed by similarity`);
       if (fuzzySkipped) bits.push(`${fuzzySkipped} skipped`);
       if (unmatchedRows.length) bits.push(`${unmatchedRows.length} unmatched`);
@@ -5063,7 +5393,15 @@
     if (!rep || !rep.rows.length) { showToast('No data to export.', true); return; }
 
     const period = state.settings.periodLabel || new Date().toISOString().slice(0, 7);
-    const exp = buildVarianceExportData(rep, state.notes, period, state.estimatedCounts);
+    const trustChecks = state.lastTrustChecks || computeTrustChecks(rep, {
+      recipes: getEffectiveRecipes(),
+      salesItems: state.salesItems,
+      transfers: state.transfers,
+      periodLabel: period,
+      salesPeriodLabel: state.dataPeriod || period,
+    });
+    const provTag = trustChecks.isProvisional ? '_PROVISIONAL' : '';
+    const exp = buildVarianceExportData(rep, state.notes, period, state.estimatedCounts, { isProvisional: trustChecks.isProvisional });
     const activeRows = exp.activeRows;
 
     if (!hasSheetJS()) {
@@ -5073,7 +5411,7 @@
         Total: r.totalQty, 'Closing Lvl. Qty': r.closingQty ?? '', 'Consumption Qty': r.consumptionQty ?? '',
         'Sales (Units)': Number(r.salesUnits.toFixed(4)), 'Variation Qty': r.variationQty ?? '', 'Variation Value': r.variationValue ?? '',
         'Closing Status': (r.closingQty !== null && state.estimatedCounts[r.key]) ? 'Estimated' : '',
-      })), '7SB_Variance_Report.csv');
+      })), `7SB_Variance_Report${provTag}.csv`);
       return;
     }
 
@@ -5091,6 +5429,12 @@
     }
 
     root.XLSX.utils.book_append_sheet(wb, ws, exp.sheetName);
+
+    const checkRows = [
+      { Check: 'Report Status', Status: trustChecks.isProvisional ? 'PROVISIONAL' : 'READY / VERIFIED', Count: trustChecks.failingCount, Details: trustChecks.isProvisional ? `${trustChecks.failingCount} check(s) still need review` : 'All checks passed' },
+      ...trustChecks.items.map((c) => ({ Check: c.label, Status: c.ok ? 'PASS' : 'REVIEW', Count: c.count, Details: c.detail })),
+    ];
+    root.XLSX.utils.book_append_sheet(wb, root.XLSX.utils.json_to_sheet(checkRows), 'Checks');
 
     const bd = [];
     for (const r of activeRows) {
@@ -5135,8 +5479,10 @@
       if (tcRows.length) root.XLSX.utils.book_append_sheet(wb, root.XLSX.utils.json_to_sheet(tcRows), 'Transfer Check');
     }
 
-    root.XLSX.writeFile(wb, `7SB_Variance_Report_${period.replace(/[^A-Za-z0-9_-]/g, '_')}.xlsx`);
-    showToast('Exported 7SB Variance Excel report with live formulas!');
+    root.XLSX.writeFile(wb, `7SB_Variance_Report_${period.replace(/[^A-Za-z0-9_-]/g, '_')}${provTag}.xlsx`);
+    showToast(trustChecks.isProvisional
+      ? `Exported PROVISIONAL 7SB Variance Excel (${trustChecks.failingCount} check${trustChecks.failingCount === 1 ? '' : 's'} remaining).`
+      : 'Exported 7SB Variance Excel report with live formulas!');
   }
 
   /* =========================================================================
@@ -5595,7 +5941,7 @@
       state.recipes = {}; state.stockMeta = {}; state.closingCounts = {}; state.closingBreakdown = {}; state.estimatedCounts = {}; state.transferOuts = {}; state.notes = {};
       state.dataPeriod = '';
       state.uploads = { stock: null, sales: null, transfers: null }; state.stockItems = []; state.salesItems = []; state.transfers = null; state.lastReport = null;
-      state.settings = { periodLabel: '', currency: 'AED', defaultBottleMl: 750, toleranceUnits: 0.05, sgl: 30, dbl: 60, wine: 150, pint: 568, hp: 284, incAlcohol: true, incZeroAlc: true, incNonAlc: false, incTobacco: true, incMixers: false, transferMode: 'check' };
+      state.settings = { periodLabel: '', currency: 'AED', defaultBottleMl: 750, toleranceUnits: 0.05, sgl: 30, dbl: 60, wine: 150, pint: 540, hp: 284, incAlcohol: true, incZeroAlc: true, incNonAlc: false, incTobacco: true, incMixers: false, transferMode: 'check' };
       await BarStockDB.putMeta({ activeMonthId: '', locked: false, recipes: {}, stockMeta: {}, settings: deepClone(state.settings), migratedFromLegacy: true, updatedAt: new Date().toISOString() });
       showImportWarnings([]);
       if ($('#closing-import-summary')) $('#closing-import-summary').classList.add('hidden');
@@ -5625,7 +5971,7 @@
     bindSetting('#std-sgl', 'sgl', (t) => Math.max(1, parseInt(t.value, 10) || 30));
     bindSetting('#std-dbl', 'dbl', (t) => Math.max(1, parseInt(t.value, 10) || 60));
     bindSetting('#std-wine', 'wine', (t) => Math.max(1, parseInt(t.value, 10) || 150));
-    bindSetting('#std-pint', 'pint', (t) => Math.max(1, parseInt(t.value, 10) || 568));
+    bindSetting('#std-pint', 'pint', (t) => Math.max(1, parseInt(t.value, 10) || 540));
     bindSetting('#std-hp', 'hp', (t) => Math.max(1, parseInt(t.value, 10) || 284));
     bindSetting('#opt-inc-alcohol', 'incAlcohol', (t) => t.checked);
     bindSetting('#opt-inc-zero-alc', 'incZeroAlc', (t) => t.checked);
@@ -5900,6 +6246,16 @@
           rec.ingredients[idx].stockName = '';
           saveState(); updateTabBadges(); renderMappingList();
         }
+        return;
+      }
+      const ver = e.target.closest('[data-verify-rec]');
+      if (ver) {
+        if (!guardUnlocked('verify recipes')) return;
+        const rec = ensureRecipe(ver.dataset.verifyRec);
+        rec.starter = false;
+        saveState(); updateTabBadges(); renderMappingList();
+        if (countUnverifiedRecipes() === 0) setTimeout(maybePromptLockRecipes, 180);
+        else showToast(`Marked "${rec.salesName || 'recipe'}" as verified.`);
         return;
       }
       const acc = e.target.closest('[data-accept-sug]');
@@ -6387,8 +6743,28 @@
     $('#input-physical-file').addEventListener('change', (e) => { if (e.target.files[0]) { handleClosingUpload(e.target.files[0]); e.target.value = ''; } });
     $('#btn-export-variance-xlsx').addEventListener('click', exportVarianceExcel);
     $('#btn-print-variance').addEventListener('click', () => window.print());
+    $('#trust-checks-panel')?.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-trust-action]');
+      if (!btn) return;
+      const act = btn.dataset.trustAction;
+      if (act === 'tab-map-unmapped') { state.ui.mapFilter = 'unmapped'; switchTab('mapping'); }
+      else if (act === 'tab-map-all') { state.ui.mapFilter = 'all'; switchTab('mapping'); }
+      else if (act === 'filter-pending') { state.ui.varFilter = 'pending'; renderVarianceReport(); }
+      else if (act === 'filter-transMismatch') { state.ui.varFilter = 'transMismatch'; renderVarianceReport(); }
+      else if (act === 'zeroStock') { state.ui.varFilter = 'zeroStockSold'; renderVarianceReport(); }
+    });
     $('#btn-export-variance-csv').addEventListener('click', () => {
       const rep = state.lastReport; if (!rep) { showToast('No data to export yet.', true); return; }
+      const tc = state.lastTrustChecks || computeTrustChecks(rep, {
+        recipes: getEffectiveRecipes(),
+        salesItems: state.salesItems,
+        transfers: state.transfers,
+        periodLabel: state.settings.periodLabel,
+        salesPeriodLabel: state.dataPeriod || state.settings.periodLabel,
+      });
+      const d = new Date();
+      const localDay = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      const provTag = tc.isProvisional ? '_PROVISIONAL' : '';
       const rows = rep.rows.filter((r) => r.totalQty > 0 || r.salesUnits > 0 || (r.closingQty || 0) > 0).map((r) => {
         const base = {
           Group: r.group, Type: r.typeLabel, Code: r.code, Description: r.name, Size: r.stockSizeLabel,
@@ -6399,8 +6775,8 @@
         if (r.transferCheck) base['Trans Check Diff'] = Number(r.transferCheck.diff.toFixed(2));
         return base;
       });
-      if (downloadCSV(rows, `7SB_Variance_${new Date().toISOString().slice(0, 10)}.csv`)) {
-        showToast('CSV variance report exported.');
+      if (downloadCSV(rows, `7SB_Variance_${localDay}${provTag}.csv`)) {
+        showToast(tc.isProvisional ? 'Exported PROVISIONAL CSV variance report.' : 'CSV variance report exported.');
       }
     });
 
